@@ -1,0 +1,1460 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskReel — Random Task Scroller</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    :root {
+      --bg-base: #050507;
+      --glass-bg: rgba(18, 18, 22, 0.52);
+      --glass-bg-strong: rgba(22, 22, 28, 0.68);
+      --glass-border: rgba(255, 255, 255, 0.085);
+      --glass-border-top: rgba(255, 255, 255, 0.16);
+      --accent-glow: rgba(148, 163, 184, 0.18);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-base);
+      color: #f4f4f5;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    /* Ambient dark obsidian backdrop */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 0%, #101218 0%, #050507 58%, #020203 100%);
+    }
+
+    .ambient-orb {
+      position: absolute;
+      border-radius: 9999px;
+      filter: blur(110px);
+      opacity: 0.45;
+      animation: drift 22s ease-in-out infinite alternate;
+    }
+
+    .orb-1 {
+      width: 520px;
+      height: 520px;
+      background: radial-gradient(circle, rgba(100, 116, 139, 0.28) 0%, transparent 70%);
+      top: -160px;
+      left: -100px;
+    }
+
+    .orb-2 {
+      width: 480px;
+      height: 480px;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.16) 0%, transparent 70%);
+      bottom: -140px;
+      right: -80px;
+      animation-delay: -8s;
+      animation-duration: 28s;
+    }
+
+    .orb-3 {
+      width: 360px;
+      height: 360px;
+      background: radial-gradient(circle, rgba(226, 232, 240, 0.1) 0%, transparent 70%);
+      top: 40%;
+      left: 55%;
+      animation-delay: -4s;
+      animation-duration: 25s;
+    }
+
+    /* Subtle noise / grain overlay for authentic smoked glass */
+    .grain-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: 0.025;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.9) 0.5px, transparent 0.5px);
+      background-size: 20px 20px;
+    }
+
+    @keyframes drift {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(35px, 28px) scale(1.08); }
+    }
+
+    /* Glass surfaces */
+    .glass-panel {
+      background: linear-gradient(155deg, rgba(28, 28, 34, 0.55) 0%, rgba(12, 12, 15, 0.62) 100%);
+      backdrop-filter: blur(26px) saturate(140%);
+      -webkit-backdrop-filter: blur(26px) saturate(140%);
+      border: 1px solid var(--glass-border);
+      border-top-color: var(--glass-border-top);
+      box-shadow:
+        0 20px 50px rgba(0, 0, 0, 0.62),
+        inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    }
+
+    .glass-sub {
+      background: rgba(255, 255, 255, 0.032);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.075);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    .glass-btn {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.03) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-top-color: rgba(255, 255, 255, 0.22);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .glass-btn:hover:not(:disabled) {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.06) 100%);
+      border-color: rgba(255, 255, 255, 0.24);
+      transform: translateY(-1px);
+    }
+
+    .glass-btn:active:not(:disabled) {
+      transform: translateY(0) scale(0.985);
+    }
+
+    .glass-btn-primary {
+      background: linear-gradient(180deg, #f8fafc 0%, #cbd5e1 100%);
+      color: #09090b;
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      box-shadow:
+        0 0 28px rgba(255, 255, 255, 0.18),
+        0 8px 24px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .glass-btn-primary:hover:not(:disabled) {
+      background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%);
+      box-shadow:
+        0 0 38px rgba(255, 255, 255, 0.28),
+        0 10px 28px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 #ffffff;
+      transform: translateY(-1px);
+    }
+
+    .glass-btn-primary:active:not(:disabled) {
+      transform: translateY(0) scale(0.98);
+    }
+
+    .glass-btn-primary:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .glass-input {
+      background: rgba(8, 8, 11, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: #f4f4f5;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .glass-input:focus {
+      outline: none;
+      border-color: rgba(255, 255, 255, 0.32);
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+    }
+
+    /* Reel scroller container */
+    .reel-viewport {
+      position: relative;
+      height: 360px;
+      overflow: hidden;
+      border-radius: 20px;
+      background: rgba(4, 4, 6, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      box-shadow: inset 0 24px 54px rgba(0, 0, 0, 0.85), inset 0 -24px 54px rgba(0, 0, 0, 0.85);
+    }
+
+    .reel-fade-top,
+    .reel-fade-bottom {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 120px;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    .reel-fade-top {
+      top: 0;
+      background: linear-gradient(180deg, rgba(5, 5, 7, 0.98) 0%, rgba(5, 5, 7, 0.75) 45%, transparent 100%);
+    }
+
+    .reel-fade-bottom {
+      bottom: 0;
+      background: linear-gradient(0deg, rgba(5, 5, 7, 0.98) 0%, rgba(5, 5, 7, 0.75) 45%, transparent 100%);
+    }
+
+    /* Center magnifying selection lens */
+    .reel-lens {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: 50%;
+      height: 76px;
+      transform: translateY(-50%);
+      border-radius: 16px;
+      pointer-events: none;
+      z-index: 20;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.02) 50%, rgba(255, 255, 255, 0.05) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-top-color: rgba(255, 255, 255, 0.38);
+      box-shadow:
+        0 0 32px rgba(255, 255, 255, 0.06),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22);
+      transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .reel-lens.locked {
+      border-color: rgba(255, 255, 255, 0.58);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 100%);
+      box-shadow:
+        0 0 42px rgba(226, 232, 240, 0.2),
+        inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .reel-lens::before,
+    .reel-lens::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 0;
+      height: 0;
+      border-style: solid;
+    }
+
+    .reel-lens::before {
+      left: -1px;
+      border-width: 6px 0 6px 7px;
+      border-color: transparent transparent transparent rgba(255, 255, 255, 0.72);
+    }
+
+    .reel-lens::after {
+      right: -1px;
+      border-width: 6px 7px 6px 0;
+      border-color: transparent rgba(255, 255, 255, 0.72) transparent transparent;
+    }
+
+    .reel-track {
+      position: relative;
+      z-index: 10;
+      will-change: transform;
+    }
+
+    .reel-item {
+      height: 76px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 26px;
+      gap: 12px;
+      transition: opacity 0.15s ease, color 0.15s ease;
+    }
+
+    /* Subtle scrollbar for task list */
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    /* Modal animation */
+    @keyframes fadeScale {
+      from { opacity: 0; transform: scale(0.96) translateY(6px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-modal {
+      animation: fadeScale 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.28); }
+      70% { box-shadow: 0 0 0 12px rgba(255, 255, 255, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+    }
+    .winner-pulse {
+      animation: pulseRing 1.2s ease-out 1;
+    }
+  </style>
+</head>
+<body class="selection:bg-white/20 selection:text-white">
+  <!-- Ambient Glass Background -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+  </div>
+  <div class="grain-overlay" aria-hidden="true"></div>
+
+  <!-- Main Shell -->
+  <div class="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+    <!-- Header -->
+    <header class="flex items-center justify-between gap-3 mb-6 sm:mb-8">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl glass-panel flex items-center justify-center shrink-0">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="text-zinc-100">
+            <rect x="3" y="4" width="18" height="16" rx="3" stroke-opacity="0.45"></rect>
+            <line x1="3" y1="12" x2="21" y2="12" stroke-opacity="0.9"></line>
+            <path d="M8 8h8M8 16h5" stroke-opacity="0.65"></path>
+          </svg>
+        </div>
+        <div class="truncate">
+          <h1 class="text-lg sm:text-xl font-semibold tracking-tight text-white leading-tight">TaskReel</h1>
+          <p class="text-xs text-zinc-400 truncate">Scroll to commit. Zero decision fatigue.</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <!-- Stats Pill -->
+        <div class="hidden sm:flex items-center gap-3 px-3.5 py-2 rounded-full glass-sub text-xs text-zinc-300">
+          <span class="flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-zinc-200"></span>
+            <span id="stat-pending" class="font-mono text-white font-medium">0</span> pending
+          </span>
+          <span class="text-zinc-600">|</span>
+          <span class="flex items-center gap-1.5">
+            <i data-lucide="check-circle-2" class="w-3.5 h-3.5 text-emerald-400/90"></i>
+            <span id="stat-done" class="font-mono text-white font-medium">0</span> done
+          </span>
+        </div>
+
+        <button id="btn-sound" type="button" title="Toggle Sound" class="glass-btn w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white" aria-label="Toggle sound effects">
+          <i id="sound-icon" data-lucide="volume-2" class="w-4 h-4"></i>
+        </button>
+
+        <button id="btn-bulk-open" type="button" class="glass-btn px-3 h-9 rounded-full flex items-center gap-1.5 text-xs font-medium text-zinc-200 hover:text-white">
+          <i data-lucide="list-plus" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">Bulk Add</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Primary Responsive Grid -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- LEFT: Scroll Reel Stage -->
+      <section class="lg:col-span-7 flex flex-col gap-5">
+        <div class="glass-panel rounded-3xl p-5 sm:p-6">
+          <div class="flex items-center justify-between gap-3 mb-4">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-medium uppercase tracking-widest text-zinc-400">Task Roulette</span>
+              <span id="pool-badge" class="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[11px] font-mono text-zinc-300">0 in reel</span>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <label for="spin-category-filter" class="sr-only">Spin category</label>
+              <select id="spin-category-filter" class="glass-input text-xs rounded-full px-3 py-1.5 text-zinc-200 cursor-pointer">
+                <option value="All">All Categories</option>
+                <option value="Work">Work</option>
+                <option value="Deep Focus">Deep Focus</option>
+                <option value="Quick Win">Quick Win</option>
+                <option value="Personal">Personal</option>
+                <option value="Admin">Admin</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- The Vertical Glass Scroller -->
+          <div id="reel-viewport" class="reel-viewport select-none">
+            <div class="reel-fade-top"></div>
+            <div id="reel-lens" class="reel-lens"></div>
+            <div id="reel-track" class="reel-track"></div>
+            <div id="reel-empty" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center px-6 text-center">
+              <div class="w-12 h-12 rounded-2xl glass-sub flex items-center justify-center mb-3 text-zinc-400">
+                <i data-lucide="inbox" class="w-5 h-5"></i>
+              </div>
+              <p class="text-sm font-medium text-zinc-200">No tasks in this pool</p>
+              <p class="text-xs text-zinc-500 mt-1 max-w-xs">Add a task on the right or switch your category filter to load the reel.</p>
+            </div>
+            <div class="reel-fade-bottom"></div>
+          </div>
+
+          <!-- Controls Row -->
+          <div class="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <button id="btn-spin" type="button" class="glass-btn-primary flex-1 h-12 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2.5 tracking-tight">
+              <i id="spin-icon" data-lucide="dices" class="w-4 h-4"></i>
+              <span id="spin-label">Scroll &amp; Pick Task</span>
+              <span class="hidden sm:inline-block ml-1 px-1.5 py-0.5 rounded-md bg-black/10 text-[10px] font-mono font-medium">Space</span>
+            </button>
+
+            <button id="btn-shuffle" type="button" title="Shuffle Reel Order" class="glass-btn h-12 px-4 rounded-2xl text-xs font-medium text-zinc-200 flex items-center justify-center gap-2 shrink-0">
+              <i data-lucide="shuffle" class="w-4 h-4"></i>
+              <span>Shuffle</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Locked-in Selected Task / Focus Timer Card -->
+        <div id="selected-card" class="glass-panel rounded-3xl p-5 sm:p-6 transition-all duration-300">
+          <div class="flex items-start justify-between gap-4">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 mb-2 flex-wrap">
+                <span id="selected-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/10 text-[11px] font-medium text-zinc-300">
+                  <span class="w-1.5 h-1.5 rounded-full bg-zinc-400"></span>
+                  Ready to commit
+                </span>
+                <span id="selected-category" class="hidden px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/10 text-[11px] text-zinc-300"></span>
+                <span id="selected-priority" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider"></span>
+              </div>
+              <h2 id="selected-title" class="text-lg sm:text-xl font-semibold text-white tracking-tight leading-snug">
+                Press Scroll &amp; Pick Task to lock your next move
+              </h2>
+              <p id="selected-subtitle" class="text-xs text-zinc-400 mt-1.5">
+                Whatever the reel lands on, commit to it before spinning again.
+              </p>
+            </div>
+
+            <!-- Focus Timer Box -->
+            <div class="glass-sub rounded-2xl px-4 py-3 text-center shrink-0 min-w-[116px]">
+              <div id="timer-display" class="font-mono text-xl sm:text-2xl font-semibold text-white tracking-tight">25:00</div>
+              <div class="text-[10px] uppercase tracking-wider text-zinc-500 mt-0.5">Focus Timer</div>
+            </div>
+          </div>
+
+          <!-- Action Buttons for Selected Task -->
+          <div id="selected-actions" class="mt-5 pt-4 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2 flex-wrap">
+              <button id="btn-timer-toggle" type="button" class="glass-btn px-3.5 h-9 rounded-xl text-xs font-medium text-zinc-100 flex items-center gap-1.5">
+                <i id="timer-icon" data-lucide="play" class="w-3.5 h-3.5"></i>
+                <span id="timer-label">Start Timer</span>
+              </button>
+              <button id="btn-timer-reset" type="button" class="glass-btn w-9 h-9 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white" title="Reset timer" aria-label="Reset timer">
+                <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              </button>
+              <div class="hidden sm:flex items-center gap-1 ml-1">
+                <button type="button" data-mins="5" class="preset-min glass-sub px-2 py-1 rounded-lg text-[11px] font-mono text-zinc-400 hover:text-white transition-colors">5m</button>
+                <button type="button" data-mins="15" class="preset-min glass-sub px-2 py-1 rounded-lg text-[11px] font-mono text-zinc-400 hover:text-white transition-colors">15m</button>
+                <button type="button" data-mins="25" class="preset-min glass-sub px-2 py-1 rounded-lg text-[11px] font-mono text-zinc-400 hover:text-white transition-colors">25m</button>
+                <button type="button" data-mins="45" class="preset-min glass-sub px-2 py-1 rounded-lg text-[11px] font-mono text-zinc-400 hover:text-white transition-colors">45m</button>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button id="btn-complete-selected" type="button" disabled class="glass-btn px-3.5 h-9 rounded-xl text-xs font-medium text-emerald-300 border-emerald-400/20 hover:border-emerald-400/40 hover:bg-emerald-500/10 flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+                <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                <span>Complete</span>
+              </button>
+              <button id="btn-respin" type="button" class="glass-btn px-3.5 h-9 rounded-xl text-xs font-medium text-zinc-300 hover:text-white flex items-center gap-1.5">
+                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                <span>Re-spin</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: Add Task & Task Queue -->
+      <aside class="lg:col-span-5 flex flex-col gap-5">
+        <!-- Add Task Panel -->
+        <div class="glass-panel rounded-3xl p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-white tracking-tight">Add New Task</h2>
+            <span class="text-[11px] text-zinc-500">Press Enter to queue</span>
+          </div>
+
+          <form id="add-task-form" class="flex flex-col gap-3">
+            <div class="flex gap-2">
+              <input
+                id="task-title-input"
+                type="text"
+                maxlength="100"
+                placeholder="e.g. Finish client slide deck..."
+                class="glass-input flex-1 h-11 rounded-xl px-3.5 text-sm placeholder:text-zinc-500"
+                autocomplete="off"
+              />
+              <button type="submit" class="glass-btn-primary h-11 px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Add</span>
+              </button>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <select id="task-category-input" class="glass-input h-9 rounded-xl px-2.5 text-xs text-zinc-200 cursor-pointer" aria-label="Category">
+                <option value="Work">Work</option>
+                <option value="Deep Focus">Deep Focus</option>
+                <option value="Quick Win">Quick Win</option>
+                <option value="Personal">Personal</option>
+                <option value="Admin">Admin</option>
+              </select>
+
+              <select id="task-duration-input" class="glass-input h-9 rounded-xl px-2.5 text-xs text-zinc-200 font-mono cursor-pointer" aria-label="Estimated duration">
+                <option value="5">5 min</option>
+                <option value="10">10 min</option>
+                <option value="15">15 min</option>
+                <option value="25" selected>25 min</option>
+                <option value="45">45 min</option>
+                <option value="60">60 min</option>
+              </select>
+
+              <select id="task-priority-input" class="glass-input h-9 rounded-xl px-2.5 text-xs text-zinc-200 cursor-pointer" aria-label="Priority">
+                <option value="Normal">Normal</option>
+                <option value="High">High</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+          </form>
+        </div>
+
+        <!-- Task List Panel -->
+        <div class="glass-panel rounded-3xl p-5 flex flex-col max-h-[540px]">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-1 p-1 rounded-xl bg-black/40 border border-white/[0.06]" role="tablist">
+              <button type="button" data-filter="pending" class="tab-filter px-2.5 py-1 rounded-lg text-xs font-medium transition-all bg-white/12 text-white">Pending</button>
+              <button type="button" data-filter="completed" class="tab-filter px-2.5 py-1 rounded-lg text-xs font-medium transition-all text-zinc-400 hover:text-zinc-200">Done</button>
+              <button type="button" data-filter="all" class="tab-filter px-2.5 py-1 rounded-lg text-xs font-medium transition-all text-zinc-400 hover:text-zinc-200">All</button>
+            </div>
+
+            <button id="btn-clear-done" type="button" class="text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors px-2 py-1 rounded-lg hover:bg-white/[0.05]">
+              Clear done
+            </button>
+          </div>
+
+          <div id="task-list" class="flex-1 overflow-y-auto custom-scroll space-y-2 pr-1 min-h-[180px]"></div>
+
+          <div class="mt-3 pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px] text-zinc-500">
+            <span id="footer-summary">0 total tasks</span>
+            <button id="btn-reset-defaults" type="button" class="hover:text-zinc-300 transition-colors">Restore sample tasks</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Bulk Add Modal -->
+  <div id="bulk-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
+    <div class="glass-panel rounded-3xl p-6 w-full max-w-md animate-modal">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-semibold text-white">Bulk Add Tasks</h3>
+        <button id="btn-bulk-close" type="button" class="w-8 h-8 rounded-full glass-sub flex items-center justify-center text-zinc-400 hover:text-white" aria-label="Close modal">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <p class="text-xs text-zinc-400 mb-3">Paste one task per line. Each will be queued directly into your TaskReel.</p>
+      <textarea id="bulk-textarea" rows="6" placeholder="Review PR #42&#10;Write weekly summary&#10;Organize desktop files&#10;Drink water &amp; stretch" class="glass-input w-full rounded-2xl p-3.5 text-sm placeholder:text-zinc-600 resize-none"></textarea>
+      <div class="flex items-center justify-between gap-2 mt-4">
+        <select id="bulk-category" class="glass-input h-9 rounded-xl px-3 text-xs text-zinc-200 cursor-pointer">
+          <option value="Work">Category: Work</option>
+          <option value="Deep Focus">Category: Deep Focus</option>
+          <option value="Quick Win">Category: Quick Win</option>
+          <option value="Personal">Category: Personal</option>
+          <option value="Admin">Category: Admin</option>
+        </select>
+        <div class="flex gap-2">
+          <button id="btn-bulk-cancel" type="button" class="glass-btn h-9 px-4 rounded-xl text-xs font-medium text-zinc-300">Cancel</button>
+          <button id="btn-bulk-submit" type="button" class="glass-btn-primary h-9 px-4 rounded-xl text-xs font-semibold">Add All</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit Task Modal -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
+    <div class="glass-panel rounded-3xl p-6 w-full max-w-md animate-modal">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-semibold text-white">Edit Task</h3>
+        <button id="btn-edit-close" type="button" class="w-8 h-8 rounded-full glass-sub flex items-center justify-center text-zinc-400 hover:text-white" aria-label="Close edit modal">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="edit-task-form" class="flex flex-col gap-3">
+        <input id="edit-title-input" type="text" maxlength="100" class="glass-input h-11 rounded-xl px-3.5 text-sm" required />
+        <div class="grid grid-cols-3 gap-2">
+          <select id="edit-category-input" class="glass-input h-9 rounded-xl px-2.5 text-xs text-zinc-200 cursor-pointer">
+            <option value="Work">Work</option>
+            <option value="Deep Focus">Deep Focus</option>
+            <option value="Quick Win">Quick Win</option>
+            <option value="Personal">Personal</option>
+            <option value="Admin">Admin</option>
+          </select>
+          <select id="edit-duration-input" class="glass-input h-9 rounded-xl px-2.5 text-xs text-zinc-200 font-mono cursor-pointer">
+            <option value="5">5 min</option>
+            <option value="10">10 min</option>
+            <option value="15">15 min</option>
+            <option value="25">25 min</option>
+            <option value="45">45 min</option>
+            <option value="60">60 min</option>
+          </select>
+          <select id="edit-priority-input" class="glass-input h-9 rounded-xl px-2.5 text-xs text-zinc-200 cursor-pointer">
+            <option value="Normal">Normal</option>
+            <option value="High">High</option>
+            <option value="Low">Low</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-2 mt-2">
+          <button id="btn-edit-cancel" type="button" class="glass-btn h-9 px-4 rounded-xl text-xs font-medium text-zinc-300">Cancel</button>
+          <button type="submit" class="glass-btn-primary h-9 px-4 rounded-xl text-xs font-semibold">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'taskreel_tasks_v1';
+      const SOUND_KEY = 'taskreel_sound_v1';
+      const ITEM_HEIGHT = 76;
+      const VIEWPORT_HEIGHT = 360;
+      const CENTER_OFFSET = (VIEWPORT_HEIGHT - ITEM_HEIGHT) / 2;
+
+      const DEFAULT_TASKS = [
+        { id: 't1', title: 'Clear unread priority emails', category: 'Admin', duration: 15, priority: 'Normal', completed: false, createdAt: Date.now() - 600000 },
+        { id: 't2', title: 'Outline key deliverables for the week', category: 'Deep Focus', duration: 25, priority: 'High', completed: false, createdAt: Date.now() - 500000 },
+        { id: 't3', title: 'Tidy workspace & close unused tabs', category: 'Quick Win', duration: 5, priority: 'Low', completed: false, createdAt: Date.now() - 400000 },
+        { id: 't4', title: 'Draft update message for the team', category: 'Work', duration: 10, priority: 'Normal', completed: false, createdAt: Date.now() - 300000 },
+        { id: 't5', title: 'Deep work sprint on main project', category: 'Deep Focus', duration: 45, priority: 'High', completed: false, createdAt: Date.now() - 200000 },
+        { id: 't6', title: 'Stretch & refill water bottle', category: 'Personal', duration: 5, priority: 'Low', completed: false, createdAt: Date.now() - 100000 },
+        { id: 't7', title: 'Review pending notes & follow-ups', category: 'Work', duration: 25, priority: 'Normal', completed: false, createdAt: Date.now() - 50000 },
+      ];
+
+      // State
+      let tasks = loadTasks();
+      let listFilter = 'pending'; // pending | completed | all
+      let spinCategory = 'All';
+      let selectedTaskId = null;
+      let isSpinning = false;
+      let soundEnabled = loadSoundPreference();
+      let editingTaskId = null;
+
+      // Reel animation state
+      let reelRafId = null;
+      let reelItems = [];
+      let currentTranslateY = 0;
+
+      // Timer state
+      let timerInterval = null;
+      let timerRemainingSec = 25 * 60;
+      let timerRunning = false;
+
+      // Audio context
+      let audioCtx = null;
+
+      // DOM elements
+      const reelTrack = document.getElementById('reel-track');
+      const reelLens = document.getElementById('reel-lens');
+      const reelEmpty = document.getElementById('reel-empty');
+      const poolBadge = document.getElementById('pool-badge');
+      const spinCategorySelect = document.getElementById('spin-category-filter');
+      const btnSpin = document.getElementById('btn-spin');
+      const spinLabel = document.getElementById('spin-label');
+      const btnShuffle = document.getElementById('btn-shuffle');
+      const btnSound = document.getElementById('btn-sound');
+      const soundIcon = document.getElementById('sound-icon');
+
+      const statPending = document.getElementById('stat-pending');
+      const statDone = document.getElementById('stat-done');
+      const footerSummary = document.getElementById('footer-summary');
+
+      const selectedCard = document.getElementById('selected-card');
+      const selectedStatusPill = document.getElementById('selected-status-pill');
+      const selectedCategory = document.getElementById('selected-category');
+      const selectedPriority = document.getElementById('selected-priority');
+      const selectedTitle = document.getElementById('selected-title');
+      const selectedSubtitle = document.getElementById('selected-subtitle');
+      const btnCompleteSelected = document.getElementById('btn-complete-selected');
+      const btnRespin = document.getElementById('btn-respin');
+
+      const timerDisplay = document.getElementById('timer-display');
+      const btnTimerToggle = document.getElementById('btn-timer-toggle');
+      const timerLabel = document.getElementById('timer-label');
+      const timerIcon = document.getElementById('timer-icon');
+      const btnTimerReset = document.getElementById('btn-timer-reset');
+
+      const addTaskForm = document.getElementById('add-task-form');
+      const taskTitleInput = document.getElementById('task-title-input');
+      const taskCategoryInput = document.getElementById('task-category-input');
+      const taskDurationInput = document.getElementById('task-duration-input');
+      const taskPriorityInput = document.getElementById('task-priority-input');
+
+      const taskListEl = document.getElementById('task-list');
+      const btnClearDone = document.getElementById('btn-clear-done');
+      const btnResetDefaults = document.getElementById('btn-reset-defaults');
+
+      // Bulk modal
+      const bulkModal = document.getElementById('bulk-modal');
+      const bulkTextarea = document.getElementById('bulk-textarea');
+      const bulkCategory = document.getElementById('bulk-category');
+
+      // Edit modal
+      const editModal = document.getElementById('edit-modal');
+      const editForm = document.getElementById('edit-task-form');
+      const editTitleInput = document.getElementById('edit-title-input');
+      const editCategoryInput = document.getElementById('edit-category-input');
+      const editDurationInput = document.getElementById('edit-duration-input');
+      const editPriorityInput = document.getElementById('edit-priority-input');
+
+      // Safe storage helpers
+      function loadTasks() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) return parsed;
+          }
+        } catch (e) {}
+        return DEFAULT_TASKS.map((t) => ({ ...t }));
+      }
+
+      function saveTasks() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+        } catch (e) {}
+      }
+
+      function loadSoundPreference() {
+        try {
+          const raw = localStorage.getItem(SOUND_KEY);
+          return raw === null ? true : raw === 'true';
+        } catch (e) {
+          return true;
+        }
+      }
+
+      function saveSoundPreference() {
+        try {
+          localStorage.setItem(SOUND_KEY, String(soundEnabled));
+        } catch (e) {}
+      }
+
+      // Synthesized Web Audio feedback
+      function ensureAudio() {
+        if (!soundEnabled) return null;
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return null;
+          audioCtx = new Ctx();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playTick(speedRatio = 1) {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520 + speedRatio * 260, now);
+        osc.frequency.exponentialRampToValueAtTime(180, now + 0.028);
+        gain.gain.setValueAtTime(0.055, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.032);
+      }
+
+      function playWinChime() {
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, i) => {
+          const now = ctx.currentTime + i * 0.065;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.06, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.45);
+        });
+      }
+
+      // Utilities
+      function escapeHtml(str) {
+        const d = document.createElement('div');
+        d.textContent = str;
+        return d.innerHTML;
+      }
+
+      function getReelPool() {
+        return tasks.filter((t) => {
+          if (t.completed) return false;
+          if (spinCategory !== 'All' && t.category !== spinCategory) return false;
+          return true;
+        });
+      }
+
+      function showToast(msg, type = 'neutral') {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        const borderClass =
+          type === 'success'
+            ? 'border-emerald-400/30 text-emerald-100'
+            : type === 'warn'
+            ? 'border-amber-400/30 text-amber-100'
+            : 'border-white/15 text-zinc-100';
+        el.className = `pointer-events-auto glass-panel ${borderClass} px-4 py-2.5 rounded-2xl text-xs font-medium shadow-2xl animate-modal flex items-center gap-2`;
+        el.textContent = msg;
+        container.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(6px)';
+          el.style.transition = 'all 0.2s ease';
+          setTimeout(() => el.remove(), 220);
+        }, 2300);
+      }
+
+      function priorityBadgeStyle(priority) {
+        if (priority === 'High') return 'bg-rose-500/15 text-rose-300 border border-rose-400/25';
+        if (priority === 'Low') return 'bg-zinc-500/15 text-zinc-400 border border-zinc-500/25';
+        return 'bg-sky-500/12 text-sky-300 border border-sky-400/20';
+      }
+
+      function formatSeconds(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+      }
+
+      // Render Reel
+      function buildReelStrip(pool, targetTaskId = null) {
+        if (!pool.length) {
+          reelItems = [];
+          reelTrack.innerHTML = '';
+          reelEmpty.classList.remove('hidden');
+          reelLens.classList.add('opacity-20');
+          return { targetIndex: 0 };
+        }
+        reelEmpty.classList.add('hidden');
+        reelLens.classList.remove('opacity-20');
+
+        // Build long repeating strip for smooth high-velocity scrolling
+        const repeats = Math.max(10, Math.ceil(60 / pool.length));
+        const strip = [];
+        for (let r = 0; r < repeats; r++) {
+          for (let i = 0; i < pool.length; i++) {
+            strip.push(pool[i]);
+          }
+        }
+        reelItems = strip;
+
+        reelTrack.innerHTML = strip
+          .map(
+            (t, idx) => `
+          <div class="reel-item" data-reel-idx="${idx}" data-task-id="${escapeHtml(t.id)}">
+            <div class="min-w-0 flex-1 pr-2">
+              <div class="text-sm sm:text-base font-medium text-zinc-200 truncate tracking-tight">${escapeHtml(t.title)}</div>
+              <div class="flex items-center gap-2 mt-0.5 text-[11px] text-zinc-500">
+                <span>${escapeHtml(t.category)}</span>
+                <span class="text-zinc-700">•</span>
+                <span class="font-mono">${t.duration}m</span>
+              </div>
+            </div>
+            <span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider ${priorityBadgeStyle(t.priority)}">${escapeHtml(t.priority)}</span>
+          </div>`
+          )
+          .join('');
+
+        // Pick a target near 75% down the strip for dramatic deceleration
+        const baseStart = Math.floor(repeats * 0.72) * pool.length;
+        let targetIndex = baseStart;
+        if (targetTaskId) {
+          const offset = pool.findIndex((t) => t.id === targetTaskId);
+          targetIndex = baseStart + (offset >= 0 ? offset : 0);
+        }
+        return { targetIndex };
+      }
+
+      function applyReelVisuals(translateY) {
+        currentTranslateY = translateY;
+        reelTrack.style.transform = `translate3d(0, ${translateY}px, 0)`;
+
+        const centerIndex = (CENTER_OFFSET - translateY) / ITEM_HEIGHT;
+        const nodes = reelTrack.children;
+        for (let i = 0; i < nodes.length; i++) {
+          const dist = Math.abs(i - centerIndex);
+          if (dist > 4) {
+            nodes[i].style.opacity = '0.08';
+          } else {
+            const opacity = Math.max(0.14, 1 - dist * 0.32);
+            const scale = Math.max(0.92, 1 - dist * 0.032);
+            nodes[i].style.opacity = opacity.toFixed(2);
+            nodes[i].style.transform = `scale(${scale.toFixed(3)})`;
+          }
+        }
+      }
+
+      function renderStaticReel() {
+        const pool = getReelPool();
+        poolBadge.textContent = `${pool.length} in reel`;
+        btnSpin.disabled = pool.length === 0 || isSpinning;
+        btnShuffle.disabled = pool.length < 2 || isSpinning;
+
+        if (!pool.length) {
+          buildReelStrip([]);
+          return;
+        }
+
+        const anchorId = selectedTaskId && pool.some((t) => t.id === selectedTaskId) ? selectedTaskId : pool[0].id;
+        buildReelStrip(pool, anchorId);
+
+        const initialIdx = Math.max(0, Math.min(reelItems.length - 1, pool.length * 2 + pool.findIndex((t) => t.id === anchorId)));
+        const y = CENTER_OFFSET - initialIdx * ITEM_HEIGHT;
+        applyReelVisuals(y);
+      }
+
+      // Smooth physics spin
+      function spinReel() {
+        if (isSpinning) return;
+        const pool = getReelPool();
+        if (pool.length === 0) {
+          showToast('Add a pending task first to spin!', 'warn');
+          return;
+        }
+
+        isSpinning = true;
+        reelLens.classList.remove('locked');
+        btnSpin.disabled = true;
+        btnShuffle.disabled = true;
+        spinLabel.textContent = 'Scrolling...';
+
+        // Stop existing animation frame if any
+        if (reelRafId) cancelAnimationFrame(reelRafId);
+
+        // Pick truly random winner (avoid exact same task twice in a row when pool >= 2)
+        let candidates = pool;
+        if (pool.length > 1 && selectedTaskId) {
+          const filtered = pool.filter((t) => t.id !== selectedTaskId);
+          if (filtered.length) candidates = filtered;
+        }
+        const winner = candidates[Math.floor(Math.random() * candidates.length)];
+
+        const { targetIndex } = buildReelStrip(pool, winner.id);
+        const startIdx = Math.max(1, Math.min(pool.length + 1, 3));
+        const startY = CENTER_OFFSET - startIdx * ITEM_HEIGHT;
+        const endY = CENTER_OFFSET - targetIndex * ITEM_HEIGHT;
+
+        // Duration feels weighty and tactile (3.4s - 4.1s)
+        const duration = 3400 + Math.random() * 650;
+        const startTime = performance.now();
+        let lastTickedRow = Math.round((CENTER_OFFSET - startY) / ITEM_HEIGHT);
+
+        function easeOutQuint(t) {
+          return 1 - Math.pow(1 - t, 4.6);
+        }
+
+        function step(now) {
+          const elapsed = now - startTime;
+          const progress = Math.min(1, elapsed / duration);
+          const eased = easeOutQuint(progress);
+          const y = startY + (endY - startY) * eased;
+
+          applyReelVisuals(y);
+
+          const currentRow = Math.round((CENTER_OFFSET - y) / ITEM_HEIGHT);
+          if (currentRow !== lastTickedRow) {
+            lastTickedRow = currentRow;
+            playTick(1 - progress);
+          }
+
+          if (progress < 1) {
+            reelRafId = requestAnimationFrame(step);
+          } else {
+            reelRafId = null;
+            isSpinning = false;
+            btnSpin.disabled = false;
+            btnShuffle.disabled = pool.length < 2;
+            spinLabel.textContent = 'Scroll & Pick Task';
+            reelLens.classList.add('locked');
+
+            lockInTask(winner);
+            playWinChime();
+            if (typeof confetti === 'function') {
+              confetti({
+                particleCount: 42,
+                spread: 62,
+                startVelocity: 24,
+                origin: { y: 0.45 },
+                colors: ['#f8fafc', '#cbd5e1', '#94a3b8', '#60a5fa'],
+                ticks: 110,
+                scalar: 0.78,
+              });
+            }
+          }
+        }
+
+        reelRafId = requestAnimationFrame(step);
+      }
+
+      function lockInTask(task) {
+        selectedTaskId = task.id;
+        selectedStatusPill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>Locked in — your turn`;
+        selectedTitle.textContent = task.title;
+        selectedSubtitle.textContent = `Estimated ${task.duration} min focus session. Finish it, then mark complete.`;
+
+        selectedCategory.textContent = task.category;
+        selectedCategory.classList.remove('hidden');
+
+        selectedPriority.textContent = task.priority;
+        selectedPriority.className = `px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider ${priorityBadgeStyle(task.priority)}`;
+        selectedPriority.classList.remove('hidden');
+
+        btnCompleteSelected.disabled = false;
+
+        // Reset focus timer to task's duration
+        stopTimer();
+        timerRemainingSec = task.duration * 60;
+        timerDisplay.textContent = formatSeconds(timerRemainingSec);
+
+        selectedCard.classList.remove('winner-pulse');
+        void selectedCard.offsetWidth;
+        selectedCard.classList.add('winner-pulse');
+
+        renderTaskList();
+      }
+
+      function clearSelectedUI() {
+        selectedTaskId = null;
+        reelLens.classList.remove('locked');
+        selectedStatusPill.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-zinc-400"></span>Ready to commit`;
+        selectedTitle.textContent = 'Press Scroll & Pick Task to lock your next move';
+        selectedSubtitle.textContent = 'Whatever the reel lands on, commit to it before spinning again.';
+        selectedCategory.classList.add('hidden');
+        selectedPriority.classList.add('hidden');
+        btnCompleteSelected.disabled = true;
+      }
+
+      // Focus timer controls
+      function stopTimer() {
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+        timerRunning = false;
+        timerLabel.textContent = 'Start Timer';
+        timerIcon.setAttribute('data-lucide', 'play');
+        lucide.createIcons();
+      }
+
+      function toggleTimer() {
+        if (timerRunning) {
+          stopTimer();
+          return;
+        }
+        if (timerRemainingSec <= 0) {
+          const active = tasks.find((t) => t.id === selectedTaskId);
+          timerRemainingSec = (active ? active.duration : 25) * 60;
+        }
+        timerRunning = true;
+        timerLabel.textContent = 'Pause';
+        timerIcon.setAttribute('data-lucide', 'pause');
+        lucide.createIcons();
+
+        timerInterval = setInterval(() => {
+          timerRemainingSec -= 1;
+          timerDisplay.textContent = formatSeconds(timerRemainingSec);
+          if (timerRemainingSec <= 0) {
+            stopTimer();
+            playWinChime();
+            showToast('Focus timer finished!', 'success');
+          }
+        }, 1000);
+      }
+
+      // Render Task Queue & Stats
+      function renderStats() {
+        const pendingCount = tasks.filter((t) => !t.completed).length;
+        const doneCount = tasks.filter((t) => t.completed).length;
+        statPending.textContent = pendingCount;
+        statDone.textContent = doneCount;
+        footerSummary.textContent = `${tasks.length} total · ${pendingCount} pending`;
+      }
+
+      function renderTaskList() {
+        renderStats();
+
+        const filtered = tasks.filter((t) => {
+          if (listFilter === 'pending') return !t.completed;
+          if (listFilter === 'completed') return t.completed;
+          return true;
+        });
+
+        if (!filtered.length) {
+          const msg =
+            listFilter === 'completed'
+              ? 'No completed tasks yet. Spin and finish one!'
+              : listFilter === 'pending'
+              ? 'All caught up! Add a new task above.'
+              : 'Your task list is empty.';
+          taskListEl.innerHTML = `
+            <div class="flex flex-col items-center justify-center py-10 px-4 text-center">
+              <p class="text-xs text-zinc-500">${msg}</p>
+            </div>`;
+          return;
+        }
+
+        taskListEl.innerHTML = filtered
+          .map((t) => {
+            const isSelected = t.id === selectedTaskId && !t.completed;
+            return `
+            <div class="group flex items-start gap-2.5 p-3 rounded-2xl transition-all ${
+              isSelected
+                ? 'bg-white/[0.09] border border-white/25 shadow-lg'
+                : 'glass-sub hover:bg-white/[0.055]'
+            }">
+              <button
+                type="button"
+                data-action="toggle"
+                data-id="${escapeHtml(t.id)}"
+                title="${t.completed ? 'Mark as pending' : 'Mark complete'}"
+                class="mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-all ${
+                  t.completed
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                    : 'border-white/20 hover:border-white/50 text-transparent hover:text-white/40'
+                }"
+              >
+                <i data-lucide="check" class="w-3 h-3"></i>
+              </button>
+
+              <div class="min-w-0 flex-1">
+                <div class="text-xs sm:text-[13px] font-medium leading-snug break-words ${
+                  t.completed ? 'line-through text-zinc-500' : 'text-zinc-100'
+                }">${escapeHtml(t.title)}</div>
+                <div class="flex items-center gap-2 mt-1 text-[10px] text-zinc-500 flex-wrap">
+                  <span>${escapeHtml(t.category)}</span>
+                  <span class="text-zinc-700">•</span>
+                  <span class="font-mono">${t.duration}m</span>
+                  <span class="px-1.5 py-0.2 rounded-full ${priorityBadgeStyle(t.priority)}">${escapeHtml(t.priority)}</span>
+                  ${isSelected ? '<span class="text-white font-medium">● Active</span>' : ''}
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0">
+                <button type="button" data-action="edit" data-id="${escapeHtml(t.id)}" title="Edit task" class="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white">
+                  <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" data-action="delete" data-id="${escapeHtml(t.id)}" title="Delete task" class="w-7 h-7 rounded-lg hover:bg-rose-500/15 flex items-center justify-center text-zinc-400 hover:text-rose-300">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>`;
+          })
+          .join('');
+
+        lucide.createIcons();
+      }
+
+      // CRUD actions
+      function addTask(title, category, duration, priority) {
+        const clean = title.trim();
+        if (!clean) return;
+        const newTask = {
+          id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+          title: clean,
+          category: category || 'Work',
+          duration: Number(duration) || 25,
+          priority: priority || 'Normal',
+          completed: false,
+          createdAt: Date.now(),
+        };
+        tasks.unshift(newTask);
+        saveTasks();
+        renderTaskList();
+        if (!isSpinning) renderStaticReel();
+        showToast('Task added to reel');
+      }
+
+      function toggleTask(id) {
+        const task = tasks.find((t) => t.id === id);
+        if (!task) return;
+        task.completed = !task.completed;
+        saveTasks();
+        if (task.completed && selectedTaskId === id) {
+          stopTimer();
+          playWinChime();
+          showToast('Task completed!', 'success');
+          clearSelectedUI();
+        }
+        renderTaskList();
+        if (!isSpinning) renderStaticReel();
+      }
+
+      function deleteTask(id) {
+        tasks = tasks.filter((t) => t.id !== id);
+        saveTasks();
+        if (selectedTaskId === id) {
+          stopTimer();
+          clearSelectedUI();
+        }
+        renderTaskList();
+        if (!isSpinning) renderStaticReel();
+        showToast('Task removed');
+      }
+
+      function openEditModal(id) {
+        const task = tasks.find((t) => t.id === id);
+        if (!task) return;
+        editingTaskId = id;
+        editTitleInput.value = task.title;
+        editCategoryInput.value = task.category;
+        editDurationInput.value = String(task.duration);
+        editPriorityInput.value = task.priority;
+        editModal.classList.remove('hidden');
+        setTimeout(() => editTitleInput.focus(), 50);
+      }
+
+      function closeEditModal() {
+        editingTaskId = null;
+        editModal.classList.add('hidden');
+      }
+
+      function updateSoundButton() {
+        soundIcon.setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
+        lucide.createIcons();
+      }
+
+      // Event Listeners
+      btnSpin.addEventListener('click', spinReel);
+      btnRespin.addEventListener('click', spinReel);
+
+      btnShuffle.addEventListener('click', () => {
+        if (isSpinning) return;
+        // Fisher-Yates shuffle
+        for (let i = tasks.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [tasks[i], tasks[j]] = [tasks[j], tasks[i]];
+        }
+        saveTasks();
+        renderStaticReel();
+        renderTaskList();
+        showToast('Reel order shuffled');
+      });
+
+      spinCategorySelect.addEventListener('change', (e) => {
+        spinCategory = e.target.value;
+        if (!isSpinning) renderStaticReel();
+      });
+
+      btnSound.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        saveSoundPreference();
+        updateSoundButton();
+        showToast(soundEnabled ? 'Sound effects on' : 'Sound effects muted');
+      });
+
+      btnCompleteSelected.addEventListener('click', () => {
+        if (!selectedTaskId) return;
+        toggleTask(selectedTaskId);
+      });
+
+      btnTimerToggle.addEventListener('click', toggleTimer);
+
+      btnTimerReset.addEventListener('click', () => {
+        stopTimer();
+        const active = tasks.find((t) => t.id === selectedTaskId);
+        timerRemainingSec = (active ? active.duration : 25) * 60;
+        timerDisplay.textContent = formatSeconds(timerRemainingSec);
+      });
+
+      document.querySelectorAll('.preset-min').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          stopTimer();
+          const mins = Number(btn.getAttribute('data-mins')) || 25;
+          timerRemainingSec = mins * 60;
+          timerDisplay.textContent = formatSeconds(timerRemainingSec);
+        });
+      });
+
+      addTaskForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = taskTitleInput.value;
+        if (!title.trim()) {
+          taskTitleInput.focus();
+          return;
+        }
+        addTask(title, taskCategoryInput.value, taskDurationInput.value, taskPriorityInput.value);
+        taskTitleInput.value = '';
+        taskTitleInput.focus();
+      });
+
+      document.querySelectorAll('.tab-filter').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          listFilter = btn.getAttribute('data-filter');
+          document.querySelectorAll('.tab-filter').forEach((b) => {
+            if (b === btn) {
+              b.className = 'tab-filter px-2.5 py-1 rounded-lg text-xs font-medium transition-all bg-white/12 text-white';
+            } else {
+              b.className = 'tab-filter px-2.5 py-1 rounded-lg text-xs font-medium transition-all text-zinc-400 hover:text-zinc-200';
+            }
+          });
+          renderTaskList();
+        });
+      });
+
+      taskListEl.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-action]');
+        if (!btn) return;
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        if (action === 'toggle') toggleTask(id);
+        else if (action === 'delete') deleteTask(id);
+        else if (action === 'edit') openEditModal(id);
+      });
+
+      btnClearDone.addEventListener('click', () => {
+        const doneCount = tasks.filter((t) => t.completed).length;
+        if (!doneCount) {
+          showToast('No completed tasks to clear');
+          return;
+        }
+        tasks = tasks.filter((t) => !t.completed);
+        saveTasks();
+        renderTaskList();
+        showToast(`Cleared ${doneCount} completed task${doneCount === 1 ? '' : 's'}`);
+      });
+
+      btnResetDefaults.addEventListener('click', () => {
+        tasks = DEFAULT_TASKS.map((t) => ({ ...t, id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6) }));
+        saveTasks();
+        clearSelectedUI();
+        if (!isSpinning) renderStaticReel();
+        renderTaskList();
+        showToast('Restored sample tasks');
+      });
+
+      // Bulk Add Modal events
+      document.getElementById('btn-bulk-open').addEventListener('click', () => {
+        bulkModal.classList.remove('hidden');
+        setTimeout(() => bulkTextarea.focus(), 50);
+      });
+      document.getElementById('btn-bulk-close').addEventListener('click', () => bulkModal.classList.add('hidden'));
+      document.getElementById('btn-bulk-cancel').addEventListener('click', () => bulkModal.classList.add('hidden'));
+      bulkModal.addEventListener('click', (e) => {
+        if (e.target === bulkModal) bulkModal.classList.add('hidden');
+      });
+      document.getElementById('btn-bulk-submit').addEventListener('click', () => {
+        const lines = bulkTextarea.value
+          .split(/\r?\n/)
+          .map((l) => l.replace(/^[-*•\d.)]+\s*/, '').trim())
+          .filter(Boolean);
+        if (!lines.length) {
+          bulkModal.classList.add('hidden');
+          return;
+        }
+        const cat = bulkCategory.value;
+        lines.reverse().forEach((line) => {
+          tasks.unshift({
+            id: 't_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            title: line.slice(0, 100),
+            category: cat,
+            duration: 25,
+            priority: 'Normal',
+            completed: false,
+            createdAt: Date.now(),
+          });
+        });
+        saveTasks();
+        bulkTextarea.value = '';
+        bulkModal.classList.add('hidden');
+        renderTaskList();
+        if (!isSpinning) renderStaticReel();
+        showToast(`Added ${lines.length} task${lines.length === 1 ? '' : 's'} to reel`, 'success');
+      });
+
+      // Edit Modal events
+      document.getElementById('btn-edit-close').addEventListener('click', closeEditModal);
+      document.getElementById('btn-edit-cancel').addEventListener('click', closeEditModal);
+      editModal.addEventListener('click', (e) => {
+        if (e.target === editModal) closeEditModal();
+      });
+      editForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const task = tasks.find((t) => t.id === editingTaskId);
+        if (!task) return;
+        const clean = editTitleInput.value.trim();
+        if (!clean) return;
+        task.title = clean;
+        task.category = editCategoryInput.value;
+        task.duration = Number(editDurationInput.value) || 25;
+        task.priority = editPriorityInput.value;
+        saveTasks();
+        if (selectedTaskId === task.id) {
+          lockInTask(task);
+        }
+        renderTaskList();
+        if (!isSpinning) renderStaticReel();
+        closeEditModal();
+        showToast('Task updated');
+      });
+
+      // Keyboard shortcut: Space to spin (when not inside input/textarea/select)
+      document.addEventListener('keydown', (e) => {
+        const tag = (e.target.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+        if (!bulkModal.classList.contains('hidden') || !editModal.classList.contains('hidden')) {
+          if (e.key === 'Escape') {
+            bulkModal.classList.add('hidden');
+            closeEditModal();
+          }
+          return;
+        }
+        if (e.code === 'Space') {
+          e.preventDefault();
+          spinReel();
+        }
+      });
+
+      // Init
+      updateSoundButton();
+      renderTaskList();
+      renderStaticReel();
+      lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>
